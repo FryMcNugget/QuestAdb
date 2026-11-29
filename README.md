@@ -33,3 +33,7 @@ The permission survives reboots, so the cable isn't needed again.
 - No pairing code is needed. Quest has no pairing screen, but a computer that was allowed once over USB can connect directly.
 - The port changes every time wireless debugging is turned on.
 - Wireless debugging turns itself off when the headset restarts or changes network. Open the app and turn it on again.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
