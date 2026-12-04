@@ -253,7 +253,10 @@ class MainActivity : Activity() {
         contentResolver.registerContentObserver(Settings.Global.getUriFor(ADB_WIFI), false, observer)
         startDiscovery()
         main.post(tick)
-        if (HeadsetShell.isTrusted(this)) work.execute { runCatching { loadProps() } }
+        if (HeadsetShell.isTrusted(this)) work.execute {
+            runCatching { loadProps() }
+            runCatching { Tools.isRecording(this) }.onSuccess { main.post { recording = it; refresh() } }
+        }
     }
 
     override fun onStop() {

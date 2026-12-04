@@ -12,7 +12,7 @@ import java.util.Locale
 object Tools {
     const val OUTPUT_DIR = "/sdcard/Download/QuestDevTools"
     private const val SCREENSHOT_DIR = "/sdcard/Oculus/Screenshots"
-    private const val METACAM = "com.oculus.metacam/.capture.CaptureService"
+    private const val VIDEO_DIR = "/sdcard/Oculus/VideoShots"
 
     class Permission(val label: String, val grant: (String) -> String, val revoke: (String) -> String)
 
@@ -33,22 +33,30 @@ object Tools {
         appOp("All files access", "MANAGE_EXTERNAL_STORAGE"),
     )
 
-    class Page(val label: String, val action: String)
+    class Page(val label: String, val activity: String)
 
+    private fun page(label: String, activity: String) = Page(label, "com.android.settings/.Settings\$$activity")
+
+    /** Android's own pages; the generic settings actions only relay to Quest's Settings. Developer options is disabled. */
     val hiddenSettings = listOf(
-        Page("Android settings", "android.settings.SETTINGS"),
-        Page("Developer options", "android.settings.APPLICATION_DEVELOPMENT_SETTINGS"),
-        Page("All apps", "android.settings.MANAGE_ALL_APPLICATIONS_SETTINGS"),
-        Page("Default apps", "android.settings.MANAGE_DEFAULT_APPS_SETTINGS"),
-        Page("Wi-Fi", "android.settings.WIFI_SETTINGS"),
-        Page("Bluetooth", "android.settings.BLUETOOTH_SETTINGS"),
-        Page("Accessibility", "android.settings.ACCESSIBILITY_SETTINGS"),
-        Page("Language", "android.settings.LOCALE_SETTINGS"),
-        Page("Keyboard", "android.settings.INPUT_METHOD_SETTINGS"),
-        Page("Date and time", "android.settings.DATE_SETTINGS"),
-        Page("Storage", "android.settings.INTERNAL_STORAGE_SETTINGS"),
-        Page("Battery usage", "android.intent.action.POWER_USAGE_SUMMARY"),
-        Page("About", "android.settings.DEVICE_INFO_SETTINGS"),
+        Page("Android settings", "com.android.settings/.Settings"),
+        page("All apps", "ManageApplicationsActivity"),
+        page("Running services", "RunningServicesActivity"),
+        page("App memory use", "AppMemoryUsageActivity"),
+        page("Usage access", "UsageAccessSettingsActivity"),
+        page("Notification access", "NotificationAccessSettingsActivity"),
+        page("Notification history", "NotificationStationActivity"),
+        page("Wi-Fi", "WifiSettingsActivity"),
+        page("Bluetooth", "BluetoothSettingsActivity"),
+        page("Display", "DisplaySettingsActivity"),
+        page("Sound", "SoundSettingsActivity"),
+        page("Accessibility", "AccessibilitySettingsActivity"),
+        page("Language", "LanguageSettingsActivity"),
+        page("Keyboard", "KeyboardSettingsActivity"),
+        page("Date and time", "DateTimeSettingsActivity"),
+        page("Storage", "StorageDashboardActivity"),
+        page("Battery usage", "PowerUsageSummaryActivity"),
+        page("About", "MyDeviceInfoActivity"),
     )
 
     fun userApps(context: Context): List<String> =
@@ -85,23 +93,28 @@ object Tools {
         return file
     }
 
-    /** Asks Quest's own capture service, which sees the composited view; screencap is the fallback. */
+    /** Quest's capture service answers only callers that pass a Messenger, which a shell can't, so these record the raw display. */
     fun screenshot(context: Context): String {
-        val meta = HeadsetShell.run(context, "am startservice -n $METACAM -a TAKE_SCREENSHOT")
-        if (meta.exitCode == 0 && !meta.output.contains("Error")) return "Saved to $SCREENSHOT_DIR"
         val file = "$SCREENSHOT_DIR/QuestDevTools-${stamp()}.png"
         HeadsetShell.exec(context, "mkdir -p $SCREENSHOT_DIR && screencap -p $file")
         return "Saved $file"
     }
 
+    fun isRecording(context: Context) = HeadsetShell.run(context, "pgrep -x screenrecord").exitCode == 0
+
+    /** screenrecord stops by itself after 3 minutes. setsid keeps it running after this shell closes. */
     fun recording(context: Context, start: Boolean): String {
-        val result = HeadsetShell.run(context, "am startservice -n $METACAM -a ${if (start) "START_CAPTURE" else "STOP_CAPTURE"}")
-        check(result.exitCode == 0 && !result.output.contains("Error")) { result.output.ifBlank { "The capture service did not answer" } }
-        return if (start) "Recording" else "Saved to /sdcard/Oculus/VideoShots"
+        if (!start) {
+            HeadsetShell.run(context, "pkill -INT -x screenrecord")
+            return "Saved to $VIDEO_DIR"
+        }
+        val file = "$VIDEO_DIR/QuestDevTools-${stamp()}.mp4"
+        HeadsetShell.exec(context, "mkdir -p $VIDEO_DIR && setsid nohup screenrecord $file </dev/null >/dev/null 2>&1 &")
+        return "Recording, for up to 3 minutes"
     }
 
     fun openSettingsPage(context: Context, page: Page): String {
-        val result = HeadsetShell.run(context, "am start -a ${page.action}")
+        val result = HeadsetShell.run(context, "am start -n ${HeadsetShell.quote(page.activity)}")
         check(result.exitCode == 0 && !result.output.contains("Error")) { result.output.ifBlank { "Quest blocks this page" } }
         return result.output
     }
@@ -127,8 +140,9 @@ object Tools {
             }
         }
         runCatching {
-            HeadsetShell.run(context, "dumpsys OVRRemoteService").output.lines()
-                .filter { it.contains("battery", ignoreCase = true) }.take(4).forEach { appendLine("Controllers: ${it.trim()}") }
+            Regex("""Paired device: .*?Type:\s*(\w+).*?Battery:\s*(\d+%).*?Status:\s*(\w+)""")
+                .findAll(HeadsetShell.run(context, "dumpsys OVRRemoteService").output)
+                .forEach { appendLine("${it.groupValues[1]} controller: ${it.groupValues[2]}, ${it.groupValues[3].lowercase()}") }
         }
         runCatching { appendLine("Up: ${HeadsetShell.exec(context, "uptime -p")}") }
     }.trim()
