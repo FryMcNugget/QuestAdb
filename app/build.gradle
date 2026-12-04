@@ -13,8 +13,8 @@ android {
         applicationId 'dev.questadb'
         minSdk 30
         targetSdk 34
-        versionCode 1
-        versionName '1.0'
+        versionCode 2
+        versionName '2.0'
     }
 
     signingConfigs {
@@ -30,8 +30,7 @@ android {
 
     buildTypes {
         release {
-            minifyEnabled true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            minifyEnabled false
             if (signing.storeFile) signingConfig signingConfigs.release
         }
     }
@@ -43,4 +42,16 @@ android {
     kotlinOptions {
         jvmTarget = '17'
     }
+
+    packaging {
+        resources { excludes += 'META-INF/versions/9/OSGI-INF/MANIFEST.MF' }
+    }
+
+    applicationVariants.configureEach { variant ->
+        variant.outputs.configureEach { outputFileName = "QuestDevTools-${variant.versionName}.apk" }
+    }
+}
+
+dependencies {
+    implementation 'com.flyfishxu:kadb-android:1.2.1'
 }
